@@ -4,16 +4,32 @@ import express from "express";
 import { storage } from "./storage";
 import { podcastGenerator } from "./services/podcastGenerator";
 import { rssParser } from "./services/rssParser";
+import { setupAuth, isAuthenticated } from "./replitAuth";
 import { 
   insertNewsSourceSchema, 
   insertUserPreferencesSchema 
 } from "@shared/schema";
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  // Auth middleware
+  await setupAuth(app);
+
   // Serve static audio files
   app.use('/audio', express.static('public/audio'));
 
-  // News Sources Routes
+  // Auth routes
+  app.get('/api/auth/user', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const user = await storage.getUser(userId);
+      res.json(user);
+    } catch (error) {
+      console.error("Error fetching user:", error);
+      res.status(500).json({ message: "Failed to fetch user" });
+    }
+  });
+
+  // News Sources Routes - Public sources for onboarding
   app.get("/api/sources", async (req, res) => {
     try {
       const sources = await storage.getNewsSources();
@@ -24,17 +40,72 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/sources/active", async (req, res) => {
+  // User's active sources
+  app.get("/api/sources/active", isAuthenticated, async (req: any, res) => {
     try {
-      const sources = await storage.getActiveNewsSources();
-      res.json(sources);
+      const userId = req.user.claims.sub;
+      const userSources = await storage.getUserSources(userId);
+      const sourceIds = userSources.filter(us => us.isActive).map(us => us.sourceId);
+      
+      const allSources = await storage.getNewsSources();
+      const activeSources = allSources.filter(s => sourceIds.includes(s.id));
+      
+      res.json(activeSources);
     } catch (error) {
       console.error("Error fetching active sources:", error);
       res.status(500).json({ error: "Failed to fetch active news sources" });
     }
   });
 
-  app.post("/api/sources", async (req, res) => {
+  // User source management
+  app.post("/api/user/sources/:sourceId", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const { sourceId } = req.params;
+      
+      const source = await storage.createUserSource({
+        userId,
+        sourceId,
+        isActive: true
+      });
+      
+      res.status(201).json(source);
+    } catch (error) {
+      console.error("Error adding user source:", error);
+      res.status(500).json({ error: "Failed to add user source" });
+    }
+  });
+
+  app.delete("/api/user/sources/:sourceId", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const { sourceId } = req.params;
+      
+      await storage.deleteUserSource(userId, sourceId);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error removing user source:", error);
+      res.status(500).json({ error: "Failed to remove user source" });
+    }
+  });
+
+  // Complete onboarding
+  app.post("/api/user/complete-onboarding", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const user = await storage.upsertUser({
+        id: userId,
+        hasCompletedOnboarding: true
+      });
+      res.json(user);
+    } catch (error) {
+      console.error("Error completing onboarding:", error);
+      res.status(500).json({ error: "Failed to complete onboarding" });
+    }
+  });
+
+  // Admin source management (for adding new sources to the system)
+  app.post("/api/sources", isAuthenticated, async (req, res) => {
     try {
       const sourceData = insertNewsSourceSchema.parse(req.body);
       const source = await storage.createNewsSource(sourceData);
@@ -45,7 +116,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/sources/:id", async (req, res) => {
+  app.patch("/api/sources/:id", isAuthenticated, async (req, res) => {
     try {
       const { id } = req.params;
       const updates = req.body;
@@ -62,7 +133,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/sources/:id", async (req, res) => {
+  app.delete("/api/sources/:id", isAuthenticated, async (req, res) => {
     try {
       const { id } = req.params;
       const deleted = await storage.deleteNewsSource(id);
@@ -78,10 +149,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Episodes Routes
-  app.get("/api/episodes", async (req, res) => {
+  // Episodes Routes - User specific
+  app.get("/api/episodes", isAuthenticated, async (req: any, res) => {
     try {
-      const episodes = await storage.getEpisodes();
+      const userId = req.user.claims.sub;
+      const episodes = await storage.getEpisodes(userId);
       res.json(episodes);
     } catch (error) {
       console.error("Error fetching episodes:", error);
@@ -89,10 +161,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/episodes/recent", async (req, res) => {
+  app.get("/api/episodes/recent", isAuthenticated, async (req: any, res) => {
     try {
+      const userId = req.user.claims.sub;
       const limit = parseInt(req.query.limit as string) || 10;
-      const episodes = await storage.getRecentEpisodes(limit);
+      const episodes = await storage.getRecentEpisodes(userId, limit);
       res.json(episodes);
     } catch (error) {
       console.error("Error fetching recent episodes:", error);
@@ -100,13 +173,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/episodes/:id", async (req, res) => {
+  app.get("/api/episodes/:id", isAuthenticated, async (req: any, res) => {
     try {
       const { id } = req.params;
       const episode = await storage.getEpisode(id);
       
       if (!episode) {
         return res.status(404).json({ error: "Episode not found" });
+      }
+      
+      // Check if episode belongs to user
+      const userId = req.user.claims.sub;
+      if (episode.userId !== userId) {
+        return res.status(403).json({ error: "Access denied" });
       }
       
       res.json(episode);
@@ -116,11 +195,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Podcast Generation Routes
-  app.post("/api/generate", async (req, res) => {
+  // Podcast Generation Routes - User specific
+  app.post("/api/generate", isAuthenticated, async (req: any, res) => {
     try {
-      console.log("Starting podcast generation...");
-      const episodeId = await podcastGenerator.generateDailyPodcast();
+      const userId = req.user.claims.sub;
+      console.log("Starting podcast generation for user:", userId);
+      const episodeId = await podcastGenerator.generateDailyPodcast(userId);
       res.json({ episodeId, message: "Podcast generated successfully" });
     } catch (error) {
       console.error("Error generating podcast:", error);
@@ -128,15 +208,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/generate/custom", async (req, res) => {
+  app.post("/api/generate/custom", isAuthenticated, async (req: any, res) => {
     try {
+      const userId = req.user.claims.sub;
       const { sourceIds } = req.body;
       
       if (!sourceIds || !Array.isArray(sourceIds)) {
         return res.status(400).json({ error: "sourceIds array is required" });
       }
       
-      const episodeId = await podcastGenerator.generatePodcastFromSources(sourceIds);
+      const episodeId = await podcastGenerator.generatePodcastFromSources(sourceIds, userId);
       res.json({ episodeId, message: "Custom podcast generated successfully" });
     } catch (error) {
       console.error("Error generating custom podcast:", error);
@@ -145,7 +226,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Articles Routes
-  app.get("/api/articles", async (req, res) => {
+  app.get("/api/articles", isAuthenticated, async (req, res) => {
     try {
       const limit = parseInt(req.query.limit as string) || 50;
       const articles = await storage.getRecentArticles(limit);
@@ -156,7 +237,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/articles/source/:sourceId", async (req, res) => {
+  app.get("/api/articles/source/:sourceId", isAuthenticated, async (req, res) => {
     try {
       const { sourceId } = req.params;
       const articles = await storage.getArticlesBySource(sourceId);
@@ -167,10 +248,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // User Preferences Routes
-  app.get("/api/preferences", async (req, res) => {
+  // User Preferences Routes - User specific
+  app.get("/api/preferences", isAuthenticated, async (req: any, res) => {
     try {
-      const preferences = await storage.getUserPreferences();
+      const userId = req.user.claims.sub;
+      let preferences = await storage.getUserPreferences(userId);
+      
+      // Create default preferences if they don't exist
+      if (!preferences) {
+        preferences = await storage.updateUserPreferences(userId, {
+          autoGenerate: true,
+          generationTime: "06:00",
+          voiceType: "professional_male",
+          episodeDuration: 600
+        });
+      }
+      
       res.json(preferences);
     } catch (error) {
       console.error("Error fetching preferences:", error);
@@ -178,10 +271,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/preferences", async (req, res) => {
+  app.patch("/api/preferences", isAuthenticated, async (req: any, res) => {
     try {
+      const userId = req.user.claims.sub;
       const updates = req.body;
-      const preferences = await storage.updateUserPreferences(updates);
+      const preferences = await storage.updateUserPreferences(userId, updates);
       res.json(preferences);
     } catch (error) {
       console.error("Error updating preferences:", error);
@@ -189,8 +283,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // RSS Testing Route
-  app.post("/api/test-rss", async (req, res) => {
+  // RSS Testing Route - Admin only
+  app.post("/api/test-rss", isAuthenticated, async (req, res) => {
     try {
       const { url, sourceId } = req.body;
       

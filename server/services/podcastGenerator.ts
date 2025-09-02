@@ -5,15 +5,20 @@ import { elevenLabsService } from './elevenLabsService';
 import type { InsertEpisode } from '@shared/schema';
 
 export class PodcastGeneratorService {
-  async generateDailyPodcast(): Promise<string> {
+  async generateDailyPodcast(userId: string): Promise<string> {
     try {
       console.log('Starting daily podcast generation...');
 
-      // Get active news sources
-      const activeSources = await storage.getActiveNewsSources();
-      if (activeSources.length === 0) {
-        throw new Error('No active news sources found');
+      // Get user's active news sources
+      const userSources = await storage.getUserSources(userId);
+      const activeSourceIds = userSources.filter(us => us.isActive).map(us => us.sourceId);
+      
+      if (activeSourceIds.length === 0) {
+        throw new Error('No active news sources found. Please select news sources.');
       }
+
+      const allSources = await storage.getNewsSources();
+      const activeSources = allSources.filter(s => activeSourceIds.includes(s.id));
 
       console.log(`Found ${activeSources.length} active sources`);
 
@@ -65,6 +70,7 @@ export class PodcastGeneratorService {
 
       // Create episode record
       const episode: InsertEpisode = {
+        userId,
         title: episodeTitle,
         description: episodeDescription,
         articleIds: storedArticles.map(a => a.id),
@@ -76,7 +82,7 @@ export class PodcastGeneratorService {
 
       // Generate speech with ElevenLabs
       console.log('Generating audio...');
-      const preferences = await storage.getUserPreferences();
+      const preferences = await storage.getUserPreferences(userId);
       const voiceId = elevenLabsService.getVoiceIdByType(preferences?.voiceType || 'professional_male');
       
       const audioUrl = await elevenLabsService.generateSpeech(podcastScript, voiceId);
@@ -98,7 +104,7 @@ export class PodcastGeneratorService {
     }
   }
 
-  async generatePodcastFromSources(sourceIds: string[]): Promise<string> {
+  async generatePodcastFromSources(sourceIds: string[], userId: string): Promise<string> {
     try {
       const sources = [];
       for (const id of sourceIds) {
@@ -143,6 +149,7 @@ export class PodcastGeneratorService {
       );
 
       const episode: InsertEpisode = {
+        userId,
         title: episodeTitle,
         description: episodeDescription,
         articleIds: storedArticles.map(a => a.id),
@@ -151,7 +158,7 @@ export class PodcastGeneratorService {
 
       const createdEpisode = await storage.createEpisode(episode);
 
-      const preferences = await storage.getUserPreferences();
+      const preferences = await storage.getUserPreferences(userId);
       const voiceId = elevenLabsService.getVoiceIdByType(preferences?.voiceType || 'professional_male');
       
       const audioUrl = await elevenLabsService.generateSpeech(podcastScript, voiceId);
