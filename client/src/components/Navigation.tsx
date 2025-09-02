@@ -19,9 +19,9 @@ export default function Navigation() {
   const typedUser = user as User | undefined;
 
   const navItems = [
-    { href: "/", label: "Dashboard", icon: "📊" },
-    { href: "/library", label: "Library", icon: "📚" },
-    { href: "/sources", label: "Sources", icon: "📰" },
+    { href: "/", label: "Dashboard" },
+    { href: "/library", label: "Library" },
+    { href: "/sources", label: "Sources" },
   ];
 
   // Get user initials
@@ -70,7 +70,6 @@ export default function Navigation() {
                 )}
                 data-testid={`link-nav-${item.label.toLowerCase()}`}
               >
-                <span className="hidden sm:inline">{item.icon} </span>
                 {item.label}
               </Link>
             ))}
