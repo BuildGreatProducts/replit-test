@@ -22,11 +22,23 @@ export class OpenAIService {
       // First, summarize individual articles
       const summaries: SummarizedArticle[] = [];
       
+      console.log(`Processing ${Math.min(articles.length, 5)} articles for summarization`);
+      
       for (const article of articles.slice(0, 5)) { // Limit to top 5 articles for 5-minute podcast
+        console.log(`Summarizing article: ${article.title}`);
         const summary = await this.summarizeIndividualArticle(article);
         if (summary) {
           summaries.push(summary);
+          console.log(`✓ Successfully summarized: ${summary.title}`);
+        } else {
+          console.log(`✗ Failed to summarize: ${article.title}`);
         }
+      }
+      
+      console.log(`Successfully summarized ${summaries.length} articles`);
+      
+      if (summaries.length === 0) {
+        throw new Error('No articles could be summarized. Check article content and OpenAI API key.');
       }
 
       // Then create the podcast script
@@ -50,8 +62,10 @@ export class OpenAIService {
         }
       `;
 
+      console.log('Sending script generation request to OpenAI...');
+      
       const response = await openai.chat.completions.create({
-        model: "gpt-5", // the newest OpenAI model is "gpt-5" which was released August 7, 2025. do not change this unless explicitly requested by the user
+        model: "gpt-4o",
         messages: [
           {
             role: "system",
@@ -65,11 +79,25 @@ export class OpenAIService {
         response_format: { type: "json_object" },
         max_completion_tokens: 3000,
       });
+      
+      console.log('✓ Received response from OpenAI');
 
-      const result = JSON.parse(response.choices[0].message.content || '{}');
-
+      const content = response.choices[0].message.content;
+      if (!content) {
+        throw new Error('No content received from OpenAI');
+      }
+      
+      console.log('Parsing OpenAI response...');
+      const result = JSON.parse(content);
+      
+      if (!result.podcastScript || result.podcastScript.length < 100) {
+        throw new Error('Invalid podcast script received from OpenAI');
+      }
+      
+      console.log(`✓ Generated podcast script (${result.podcastScript.length} characters)`);
+      
       return {
-        podcastScript: result.podcastScript || '',
+        podcastScript: result.podcastScript,
         episodeTitle: result.episodeTitle || `Daily News Digest - ${new Date().toLocaleDateString()}`,
         episodeDescription: result.episodeDescription || 'Today\'s top news stories summarized.',
         summaries
@@ -83,11 +111,18 @@ export class OpenAIService {
 
   private async summarizeIndividualArticle(article: { title: string; content: string; url: string }): Promise<SummarizedArticle | null> {
     try {
+      // Validate article content
+      const content = article.content || article.title;
+      if (!content || content.length < 50) {
+        console.log(`Skipping article with insufficient content: ${article.title}`);
+        return null;
+      }
+      
       const prompt = `
         Summarize this news article in a concise, informative way:
         
         Title: ${article.title}
-        Content: ${article.content.slice(0, 2000)} // Limit content length
+        Content: ${content.slice(0, 2000)}
         
         Please respond with JSON in this format:
         {
@@ -99,7 +134,7 @@ export class OpenAIService {
       `;
 
       const response = await openai.chat.completions.create({
-        model: "gpt-5", // the newest OpenAI model is "gpt-5" which was released August 7, 2025. do not change this unless explicitly requested by the user
+        model: "gpt-4o",
         messages: [
           {
             role: "system",

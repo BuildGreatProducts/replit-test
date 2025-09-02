@@ -56,17 +56,20 @@ export class PodcastGeneratorService {
 
       // Summarize articles with OpenAI
       console.log('Generating podcast script...');
+      const articleData = storedArticles.map(article => ({
+        title: article.title,
+        content: article.content || article.description || '',
+        url: article.url
+      }));
+      
+      console.log(`Sending ${articleData.length} articles to OpenAI for script generation`);
       const {
         podcastScript,
         episodeTitle,
         episodeDescription
-      } = await openaiService.summarizeArticles(
-        storedArticles.map(article => ({
-          title: article.title,
-          content: article.content || article.description || '',
-          url: article.url
-        }))
-      );
+      } = await openaiService.summarizeArticles(articleData);
+      
+      console.log(`Generated script: "${episodeTitle}" (${podcastScript.length} chars)`);
 
       // Create episode record
       const episode: InsertEpisode = {
@@ -85,8 +88,12 @@ export class PodcastGeneratorService {
       const preferences = await storage.getUserPreferences(userId);
       const voiceId = elevenLabsService.getVoiceIdByType(preferences?.voiceType || 'professional_male');
       
+      console.log(`Using voice ID: ${voiceId} for speech generation`);
       const audioUrl = await elevenLabsService.generateSpeech(podcastScript, voiceId);
+      console.log(`Audio generated and saved at: ${audioUrl}`);
+      
       const duration = await elevenLabsService.getAudioDuration(audioUrl);
+      console.log(`Audio duration: ${duration} seconds`);
 
       // Update episode with audio details
       await storage.updateEpisode(createdEpisode.id, {
@@ -100,6 +107,21 @@ export class PodcastGeneratorService {
 
     } catch (error) {
       console.error('Error generating podcast:', error);
+      
+      // Try to update episode status to failed if we have an episode
+      try {
+        const failedEpisodes = await storage.getEpisodes(userId);
+        const latestEpisode = failedEpisodes.find(ep => ep.status === 'generating');
+        if (latestEpisode) {
+          await storage.updateEpisode(latestEpisode.id, {
+            status: 'failed'
+          });
+          console.log(`Updated episode ${latestEpisode.id} status to failed`);
+        }
+      } catch (updateError) {
+        console.error('Failed to update episode status:', updateError);
+      }
+      
       throw error;
     }
   }

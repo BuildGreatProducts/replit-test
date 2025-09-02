@@ -14,6 +14,15 @@ export class ElevenLabsService {
 
   async generateSpeech(text: string, voiceId: string = 'pNInz6obpgDQGcFmaJgB'): Promise<string> {
     try {
+      console.log(`Generating speech for ${text.length} characters using voice ${voiceId}...`);
+      
+      if (!this.apiKey) {
+        throw new Error('ElevenLabs API key is not configured');
+      }
+      
+      if (!text || text.length < 10) {
+        throw new Error('Text is too short for speech generation');
+      }
       const response = await fetch(`${this.baseUrl}/text-to-speech/${voiceId}`, {
         method: 'POST',
         headers: {
@@ -34,8 +43,16 @@ export class ElevenLabsService {
       });
 
       if (!response.ok) {
-        throw new Error(`ElevenLabs API error: ${response.status} ${response.statusText}`);
+        const errorText = await response.text();
+        console.error('ElevenLabs API Error:', {
+          status: response.status,
+          statusText: response.statusText,
+          body: errorText
+        });
+        throw new Error(`ElevenLabs API error: ${response.status} ${response.statusText} - ${errorText}`);
       }
+      
+      console.log('✓ Received audio response from ElevenLabs');
 
       // Save the audio file
       const audioBuffer = await response.arrayBuffer();
@@ -49,6 +66,9 @@ export class ElevenLabsService {
       }
 
       fs.writeFileSync(filePath, new Uint8Array(audioBuffer));
+      
+      console.log(`✓ Audio saved to: ${filePath}`);
+      console.log(`✓ Audio file size: ${audioBuffer.byteLength} bytes`);
       
       return `/audio/${fileName}`;
     } catch (error) {
