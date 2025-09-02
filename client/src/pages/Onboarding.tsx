@@ -33,21 +33,21 @@ export default function Onboarding() {
   // Add source mutation
   const addSourceMutation = useMutation({
     mutationFn: async (sourceId: string) => {
-      await apiRequest(`/api/user/sources/${sourceId}`, "POST");
+      await apiRequest("POST", `/api/user/sources/${sourceId}`);
     },
   });
 
   // Complete onboarding mutation
   const completeOnboardingMutation = useMutation({
     mutationFn: async () => {
-      await apiRequest("/api/user/complete-onboarding", "POST");
+      await apiRequest("POST", "/api/user/complete-onboarding");
     },
   });
 
   // Generate first podcast mutation
   const generatePodcastMutation = useMutation({
     mutationFn: async () => {
-      return await apiRequest("/api/generate", "POST");
+      return await apiRequest("POST", "/api/generate");
     },
   });
 
