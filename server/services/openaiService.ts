@@ -1,7 +1,7 @@
 import OpenAI from "openai";
 
 const openai = new OpenAI({ 
-  apiKey: process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || "your-openai-key-here"
+  apiKey: process.env.OPENAI_API_KEY
 });
 
 export interface SummarizedArticle {
@@ -22,7 +22,7 @@ export class OpenAIService {
       // First, summarize individual articles
       const summaries: SummarizedArticle[] = [];
       
-      for (const article of articles.slice(0, 10)) { // Limit to top 10 articles
+      for (const article of articles.slice(0, 5)) { // Limit to top 5 articles for 5-minute podcast
         const summary = await this.summarizeIndividualArticle(article);
         if (summary) {
           summaries.push(summary);
@@ -31,10 +31,10 @@ export class OpenAIService {
 
       // Then create the podcast script
       const scriptPrompt = `
-        Create a 10-minute podcast script from these news summaries. The script should:
+        Create a 5-minute podcast script from these news summaries. The script should:
         - Have a professional, engaging tone suitable for AI text-to-speech
         - Include smooth transitions between topics
-        - Be approximately 1,500-1,800 words (for 10 minutes of speech)
+        - Be approximately 750-900 words (for 5 minutes of speech)
         - Start with a brief introduction and end with a conclusion
         - Group related stories together
         - Include the current date: ${new Date().toLocaleDateString()}

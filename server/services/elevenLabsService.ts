@@ -6,7 +6,10 @@ export class ElevenLabsService {
   private baseUrl = 'https://api.elevenlabs.io/v1';
 
   constructor() {
-    this.apiKey = process.env.ELEVENLABS_API_KEY || process.env.ELEVEN_LABS_KEY || "your-elevenlabs-key-here";
+    this.apiKey = process.env.ELEVENLABS_API_KEY || '';
+    if (!this.apiKey) {
+      console.error('ELEVENLABS_API_KEY is not set');
+    }
   }
 
   async generateSpeech(text: string, voiceId: string = 'pNInz6obpgDQGcFmaJgB'): Promise<string> {

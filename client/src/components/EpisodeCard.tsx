@@ -86,17 +86,25 @@ export default function EpisodeCard({
         <div className="flex items-center space-x-2">
           {episode.audioUrl && episode.status === 'completed' ? (
             <>
-              <Button
-                size="sm" 
-                className="w-8 h-8 bg-primary text-primary-foreground rounded-full hover:bg-primary/90"
-                data-testid={`button-play-episode-${episode.id}`}
-              >
-                <Play className="w-3 h-3" />
-              </Button>
+              <AudioPlayer
+                src={episode.audioUrl}
+                title={episode.title}
+                compact={true}
+                showDownload={false}
+                className="w-10"
+              />
               <Button
                 variant="ghost"
                 size="sm"
                 className="text-muted-foreground hover:text-foreground"
+                onClick={() => {
+                  const link = document.createElement('a');
+                  link.href = episode.audioUrl!;
+                  link.download = `${episode.title}.mp3`;
+                  document.body.appendChild(link);
+                  link.click();
+                  document.body.removeChild(link);
+                }}
                 data-testid={`button-download-episode-${episode.id}`}
               >
                 <Download className="w-4 h-4" />
@@ -176,19 +184,23 @@ export default function EpisodeCard({
             
             <div className="flex space-x-3">
               <Button 
-                className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90"
-                disabled={episode.status !== 'completed'}
-                data-testid={`button-play-now-${episode.id}`}
-              >
-                Play Now
-              </Button>
-              <Button 
                 variant="outline"
                 className="flex-1"
-                disabled={episode.status !== 'completed'}
+                disabled={episode.status !== 'completed' || !episode.audioUrl}
+                onClick={() => {
+                  if (episode.audioUrl) {
+                    const link = document.createElement('a');
+                    link.href = episode.audioUrl;
+                    link.download = `${episode.title}.mp3`;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                  }
+                }}
                 data-testid={`button-download-now-${episode.id}`}
               >
-                Download
+                <Download className="w-4 h-4 mr-2" />
+                Download Episode
               </Button>
             </div>
           </div>
