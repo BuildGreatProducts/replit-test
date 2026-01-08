@@ -10,8 +10,8 @@ export default function Landing() {
         <div className="container mx-auto px-4 py-20 relative">
           <div className="text-center max-w-4xl mx-auto">
             <h1 className="text-5xl md:text-7xl font-bold tracking-tight mb-6">
-              Your Daily News,
-              <span className="text-primary block mt-2">Delivered as a Podcast</span>
+              Your Daily News
+              <span className="text-primary block mt-2">in Just 10 Minutes</span>
             </h1>
             <p className="text-xl text-muted-foreground mb-8 max-w-2xl mx-auto">
               NewsWave transforms your favorite news sources into personalized 10-minute AI-generated podcasts. 
